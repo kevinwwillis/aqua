@@ -4,3 +4,4 @@ __pycache__/
 data/
 .worktrees/
 .pytest_cache/
+node_modules/

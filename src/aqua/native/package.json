@@ -1,0 +1,8 @@
+{
+  "name": "aqua-native-delivery",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opencode/client": "^2.1.4"
+  }
+}

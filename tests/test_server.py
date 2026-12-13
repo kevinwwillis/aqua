@@ -28,7 +28,7 @@ def client(tmp_path):
 
 def test_ask_list_answer_round_trip(client):
     q = client.post("/api/questions", json=ASK).json()
-    assert q["status"] == "waiting" and q["blocking"] is True
+    assert q["status"] == "waiting" and q["blocking"] is False
     items = client.get("/api/questions?status=waiting").json()["items"]
     assert [i["id"] for i in items] == [q["id"]]
     r = client.post(f"/api/questions/{q['id']}/answer", json={"answers": ["hls.js", ["Yes"]], "note": "ok"})
@@ -115,6 +115,13 @@ def test_ipad_install_files_are_served(client):
     assert 'rel="apple-touch-icon"' in client.get("/").text
 
 
+def test_tab_icon_is_served(client):
+    assert 'rel="icon" type="image/svg+xml" href="icons/favicon.svg"' in client.get("/").text
+    assert client.get("/icons/favicon.svg").headers["content-type"].startswith("image/svg+xml")
+    ico = client.get("/favicon.ico")
+    assert ico.status_code == 200 and ico.headers["content-type"] == "image/png"
+
+
 def test_set_aside_keeps_the_question_waiting(client):
     """Set aside is the user's list, not an answer: the agent keeps waiting and sees no change."""
     q = client.post("/api/questions", json=ASK).json()
@@ -161,6 +168,14 @@ def test_old_database_gains_the_set_aside_column(tmp_path):
     s = Store(tmp_path / "aqua.db")
     assert s.get("old1")["set_aside_at"] is None
     assert s.set_aside("old1", True)["set_aside_at"]
+    assert s.get("old1")["blocking"] is True  # a question stored as blocking years ago still loads
+
+
+def test_an_older_agent_session_can_still_ask(client):
+    """MCP processes started before the blocking ask was removed send blocking=true; they must not get a 422."""
+    body = {k: v for k, v in ASK.items() if k != "blocking"}
+    assert client.post("/api/questions", json=body).json()["blocking"] is False  # nothing is blocking by default
+    assert client.post("/api/questions", json={**body, "blocking": True}).status_code == 201
 
 
 def test_fonts_and_viewer_are_served(client):
@@ -228,3 +243,121 @@ def test_media_contents_must_match_the_claimed_type(client):
     r = client.post("/api/media", files={"file": ("x.png", svg, "image/png")})
     assert r.status_code == 415
     assert client.get("/").headers["referrer-policy"] == "no-referrer"
+
+
+KINDS = dict(ASK, questions=[
+    {"header": "Findings", "question": "Fix or set aside?", "kind": "verdict",
+     "options": [{"label": "Fix"}, {"label": "Set aside"}], "items": ["one", "two"]},
+    {"header": "Order", "question": "Most important first?", "kind": "rank", "items": ["a", "b", "c"]},
+])
+
+
+def test_verdict_and_rank_round_trip(client):
+    q = client.post("/api/questions", json=KINDS).json()
+    assert [x["kind"] for x in q["questions"]] == ["verdict", "rank"]
+    answers = [[{"item": "one", "verdict": "Fix", "note": "now"}, {"item": "two", "verdict": None}], ["c", "a", "b"]]
+    r = client.post(f"/api/questions/{q['id']}/answer", json={"answers": answers})
+    assert r.status_code == 200
+    assert r.json()["answer"]["answers"] == [
+        [{"item": "one", "verdict": "Fix", "note": "now"}, {"item": "two", "verdict": None, "note": ""}], ["c", "a", "b"]]
+
+
+@pytest.mark.parametrize("answers", [
+    [[{"item": "one", "verdict": "Maybe"}, {"item": "two"}], None],         # not a listed verdict
+    [[{"item": "two"}, {"item": "one"}], None],                            # items out of order
+    [[{"item": "one"}], None],                                              # an item missing
+    [None, ["a", "b"]],                                                     # rank missing an item
+    [None, ["a", "a", "b"]],                                                # rank repeats an item
+    [None, "a"],                                                            # rank as text
+])
+def test_answers_must_fit_the_question_kind(client, answers):
+    q = client.post("/api/questions", json=KINDS).json()
+    assert client.post(f"/api/questions/{q['id']}/answer", json={"answers": answers}).status_code == 422
+
+
+@pytest.mark.parametrize("question", [
+    {"question": "Q?", "kind": "verdict", "items": ["a"], "options": [{"label": "only one"}]},
+    {"question": "Q?", "kind": "verdict", "options": [{"label": "x"}, {"label": "y"}]},
+    {"question": "Q?", "kind": "verdict", "items": ["a"], "options": [{"label": "x"}, {"label": "x"}]},
+    {"question": "Q?", "kind": "rank", "items": ["only"]},
+    {"question": "Q?", "kind": "rank", "items": ["a", "b"], "options": [{"label": "x"}]},
+    {"question": "Q?", "kind": "rank", "items": ["a", "a"]},
+    {"question": "Q?", "items": ["a", "b"]},
+    {"question": "Q?", "kind": "rank", "items": ["a", "b"], "multiSelect": True},
+])
+def test_badly_formed_kinds_are_refused(client, question):
+    assert client.post("/api/questions", json=dict(ASK, questions=[question])).status_code == 422
+
+
+def test_choice_answers_stay_free_text(client):
+    q = client.post("/api/questions", json=ASK).json()
+    r = client.post(f"/api/questions/{q['id']}/answer", json={"answers": ["my own words", ["Yes", "typed"]]})
+    assert r.status_code == 200
+
+
+def test_config_gives_the_dictation_relay_address(tmp_path, monkeypatch):
+    monkeypatch.delenv("AQUA_DICTATION_URL", raising=False)
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as c:
+        assert c.get("/api/config").json()["dictation_url"] == ""
+    monkeypatch.setenv("AQUA_DICTATION_URL", " wss://relay.example.ts.net:8470/dictate ")
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as c:
+        assert c.get("/api/config").json()["dictation_url"] == "wss://relay.example.ts.net:8470/dictate"
+
+
+def test_config_needs_the_token_when_one_is_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("AQUA_DICTATION_URL", "wss://relay.example.ts.net/dictate")
+    with TestClient(create_app(tmp_path, token="s3cret"), base_url="http://127.0.0.1") as c:
+        assert c.get("/api/config").status_code == 401
+        r = c.get("/api/config", headers={"Authorization": "Bearer s3cret"})
+        assert r.json()["dictation_url"] == "wss://relay.example.ts.net/dictate"
+
+
+def test_asking_session_can_replace_context_while_waiting(client):
+    q = client.post("/api/questions", json=dict(ASK, session_id="s-1")).json()
+    assert q["context_version"] == 1 and q["context_updated_at"] is None
+    since = client.get("/api/changes?wait=0").json()["version"]
+    r = client.put(f"/api/questions/{q['id']}/context", json={"session_id": "s-1", "context": "# Fixed"})
+    assert r.status_code == 200 and r.json()["context"] == "# Fixed" and r.json()["context_version"] == 2
+    assert r.json()["context_updated_at"] and client.get("/api/changes?wait=0").json()["version"] > since
+    # the same text again is not an update
+    same = client.put(f"/api/questions/{q['id']}/context", json={"session_id": "s-1", "context": "# Fixed"})
+    assert same.json()["context_version"] == 2
+
+
+def test_only_the_asking_session_can_replace_context(client):
+    q = client.post("/api/questions", json=dict(ASK, session_id="s-1")).json()
+    assert client.put(f"/api/questions/{q['id']}/context", json={"session_id": "s-2", "context": "x"}).status_code == 403
+    anon = client.post("/api/questions", json=ASK).json()  # no session: nobody can edit it
+    assert client.put(f"/api/questions/{anon['id']}/context", json={"session_id": "s-1", "context": "x"}).status_code == 403
+    assert client.put("/api/questions/nope/context", json={"session_id": "s-1", "context": "x"}).status_code == 404
+
+
+def test_context_is_fixed_once_answered_and_answer_keeps_seen_version(client):
+    q = client.post("/api/questions", json=dict(ASK, session_id="s-1")).json()
+    client.put(f"/api/questions/{q['id']}/context", json={"session_id": "s-1", "context": "v2"})
+    a = client.post(f"/api/questions/{q['id']}/answer", json={"answers": ["hls.js", ["Yes"]], "context_version": 2})
+    assert a.json()["answer"]["context_version"] == 2
+    late = client.put(f"/api/questions/{q['id']}/context", json={"session_id": "s-1", "context": "v3"})
+    assert late.status_code == 409 and client.get(f"/api/questions/{q['id']}").json()["context"] == "v2"
+
+
+def test_old_database_gains_context_version(tmp_path):
+    import sqlite3
+    from aqua.store import Store
+    db = tmp_path / "aqua.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE questions (id TEXT PRIMARY KEY, created_at REAL NOT NULL, project TEXT NOT NULL,"
+                " session_name TEXT NOT NULL, session_id TEXT, host TEXT, title TEXT NOT NULL, context TEXT NOT NULL,"
+                " questions TEXT NOT NULL, blocking INTEGER NOT NULL, status TEXT NOT NULL, answer TEXT,"
+                " answered_at REAL)")
+    con.execute("INSERT INTO questions VALUES ('a', 1, 'p', 's', NULL, NULL, 't', 'c', '[]', 0, 'waiting', NULL, NULL)")
+    con.commit(); con.close()
+    assert Store(db).get("a")["context_version"] == 1
+
+
+def test_a_card_without_context_is_refused(client):
+    # An agent tool older than context_file drops that argument; the card must fail, not arrive blank.
+    for blank in ("", "   \n"):
+        r = client.post("/api/questions", json=dict(ASK, context=blank))
+        assert r.status_code == 422 and "context_file" in r.text
+    assert client.get("/api/questions").json()["items"] == []

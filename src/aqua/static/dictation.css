@@ -1,0 +1,41 @@
+/* Dictation button on the answer text boxes. Copied from the picked mockup (docs/mockups/picked-dictation/, option 1);
+   live: the mockup page's own layout and options 2 and 3 are left out, and the option 1 rules apply without the
+   mockup's [data-kind="1"] column around them. */
+
+/* ---- shared parts of the dictation box ---- */
+.dx { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.dxf { position: relative; }
+.qc .dx textarea { display: block; min-height: 44px; padding: 12px 52px 12px 10px; }
+.mic { position: absolute; top: 2px; right: 2px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+  color: var(--c-muted); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.mic > span { display: none; align-items: center; justify-content: center; pointer-events: none; }
+.mic svg { width: 22px; height: 22px; }
+.dx[data-st="idle"] .i-mic, .dx[data-st="rec"] .i-stop, .dx[data-st="work"] .i-spin, .dx[data-st="err"] .i-off { display: flex; }
+.i-stop::before { content: ""; width: 14px; height: 14px; border-radius: 3px; background: #fff; }
+.i-spin::before { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.25); border-top-color: var(--c-fg); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.note-under { font-size: 13px; line-height: 18px; color: var(--c-muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.note-under[hidden] { display: none; }
+.note-under .warn { color: var(--warn); }
+.note-under button { height: 40px; padding: 0 12px; border-radius: 8px; background: var(--c-field); color: var(--c-fg); }
+
+/* ---- Option 1: tap to start / tap to stop, ring follows the voice, interim words in gray ---- */
+.mic { border-radius: 50%; }
+.mic:hover { background: var(--c-hover); color: var(--c-fg); }
+.dx[data-st="rec"] .mic { background: #e11d48; color: #fff; }
+.ring { position: absolute; inset: -3px; border-radius: 50%; border: 3px solid rgba(251,113,133,.55); display: none;
+  transform: scale(calc(1 + var(--lv, 0) * .5)); transition: transform .08s linear; }
+.dx[data-st="rec"] .ring { display: block; }
+.dx[data-st="err"] .mic { color: rgba(255,255,255,.3); }
+.ghost { position: absolute; inset: 0; padding: 12px 52px 12px 10px; font: inherit; line-height: 20px; white-space: pre-wrap; overflow-wrap: break-word;
+  pointer-events: none; color: var(--c-field-fg); display: none; overflow: hidden; }
+.ghost i { font-style: normal; color: rgba(255,255,255,.36); }
+.ghost .cur { display: inline-block; width: 2px; height: 18px; vertical-align: -3px; background: #fb7185; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+.dx.ghosting .ghost { display: block; }
+.qc .dx.ghosting textarea { color: transparent; caret-color: transparent; }
+/* live: no relay set up on this server (GET api/config gives no address): no mic buttons at all */
+html:not(.dictation-on) .dx .mic { display: none; }
+html:not(.dictation-on) .qc .dx textarea { padding-right: 10px; }
+/* live: the gray words are not in the box itself, so an empty box would still show its placeholder under them */
+.qc .dx.ghosting textarea::placeholder { color: transparent; }
+@keyframes blink { 50% { opacity: 0; } }

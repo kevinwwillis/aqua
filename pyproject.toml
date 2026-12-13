@@ -14,14 +14,28 @@ server = [
     "python-multipart>=0.0.32",
     "uvicorn[standard]>=0.54.0",
 ]
+dictation = [
+    "websockets>=14",
+]
 mcp = [
     "mcp>=2.3.0",
+    "httpx>=0.28.1",
+    # httpcore imports sniffio on every connection lock; without it each import fails and searches the whole import
+    # path again (four times per delivery poll), and newer anyio no longer brings it in.
+    "sniffio>=1.3.1",
 ]
 
 [project.scripts]
 aqua = "aqua:main"
 aqua-server = "aqua:serve"
 aqua-mcp = "aqua.mcp_server:main"
+aqua-claude-hook = "aqua.claude_delivery:hook_main"
+aqua-antigravity-relay = "aqua.antigravity_delivery:relay_main"
+aqua-antigravity-hook = "aqua.antigravity_delivery:hook_main"
+aqua-gateway-relay = "aqua.gateway_relay:main"
+aqua-dictation-relay = "aqua.dictation_relay:main"
+aqua-dictation-probe = "aqua.dictation_probe:main"
+aqua-claude-keepalive = "aqua.dictation_keepalive:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

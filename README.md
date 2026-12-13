@@ -12,10 +12,10 @@ list, and each stays open until you answer it, even when the agent's chat has mo
 *A made-up example question.*
 
 - **Server**: a small FastAPI app with SQLite storage. One process, one data folder.
-- **Agents ask** through a command-line tool (standard-library Python, runs anywhere) or an MCP server with
-  `ask_user`, `wait_for_answer`, `check_answer` and `withdraw_question` tools.
-- **The page** renders the context as Markdown with images, works with touch, and installs as a home-screen web app
-  on an iPad or phone.
+- **Agents ask** through an MCP server with `ask_user`, `check_answer` and `withdraw_question` tools. A
+  command-line tool (standard-library Python) reads or withdraws a question by its id.
+- **The page** renders Markdown with interactive unified/split diff views (` ```diff ` / ` ```patch `), inline
+  questions, verdicts, rankings, and images; works with touch; and installs as a home-screen web app on an iPad or phone.
 
 ## Install
 
@@ -25,7 +25,9 @@ Requires Python 3.10 or newer and [uv](https://docs.astral.sh/uv/).
 uv tool install "aqua[server,mcp] @ git+https://github.com/kevinwwillis/aqua"
 ```
 
-This installs three commands: `aqua-server`, `aqua` (the agents' CLI) and `aqua-mcp` (the MCP server).
+This installs `aqua-server`, `aqua-mcp` (the MCP server agents ask through), `aqua` (CLI to read or withdraw a
+question), and native background-delivery helpers (`aqua-claude-hook`, `aqua-antigravity-relay`,
+`aqua-antigravity-hook`, and `aqua-gateway-relay`).
 
 ## Run the server
 
@@ -45,25 +47,26 @@ Then open <http://127.0.0.1:18451>. Questions and uploaded images are stored in 
 
 ## Ask from an agent
 
-```bash
-aqua ask --title "Old backup snapshots" --context-file context.md \
-  --question "Keep or delete the old disk's snapshots?" \
-  --option "Keep a month::Fallback until the new disk has 30 days of its own" \
-  --option "Delete now::Frees 1.8 TB today"
-```
+Agents ask with the MCP tool `ask_user(title, questions, context_file)` or `ask_user(title, questions, context)`:
 
-- `--title`: a few words; it is the line shown in the inbox list.
-- `--context-file`: Markdown read before answering. Local files it links (`![plot](plot.png)`) are uploaded: PNG,
-  JPEG, GIF, WebP, MP4, WebM and PDF, up to 50 MB each. SVG is refused (an SVG can carry scripts).
-- Questions as flags (`--header`, `--question`, `--option "Label::description"`, `--multi`, repeated per
-  question), or as JSON with `--questions-file`: `[{"header": "...", "question": "...?", "options":
-  [{"label": "...", "description": "..."}], "multiSelect": false}]`. Up to 8 questions per ask; the person
-  answering can always type their own answer and add a note.
-- By default `aqua ask` waits and prints the answer. `--no-wait` prints the question id and returns; then
-  `aqua answer <id>` (exit code 3 while it is still waiting), `aqua answer <id> --wait`, or `aqua withdraw <id>`.
+- `title`: a few words; it is the line shown in the inbox list.
+- `context_file`: the absolute path of a Markdown document read before answering. While the question waits, edits to
+  the document update it in the inbox (after 3 seconds without further edits), marked "Updated" with the changed
+  paragraphs highlighted; an answer in progress is kept. The answer records which version was on screen.
+- `context`: the same Markdown passed as text, for short questions. Local files either one links
+  (`![plot](plot.png)`) are uploaded: PNG, JPEG, GIF, WebP, MP4, WebM and PDF, up to 50 MB each. SVG is refused (an
+  SVG can carry scripts).
+- `questions`: up to 8, each `{"header": "...", "question": "...?", "options": [{"label": "...", "description":
+  "..."}], "multiSelect": false}`; `kind` `verdict` or `rank` with an `items` list asks for a verdict on each item or
+  an order. The person answering can always type their own answer and add a note.
 
-Tell your agents to use it, for example in `CLAUDE.md` or `AGENTS.md`: "Ask me every question through aqua: write
-everything I need to answer into a context file and run `aqua ask` in the background."
+The call returns at once with the question id. Where the client supports native delivery, a background worker
+sends a short message into the asking conversation, `Answer: Aqua notification [aqua:<id>]`, and the agent reads
+the answer with `check_answer(question_id)`. Without native delivery, `check_answer` or `aqua answer <id>` (exit
+code 3 while it is still waiting; `--wait` to wait) fetch it, and `withdraw_question` or `aqua withdraw <id>` take a question back.
+
+Tell your agents to use it, for example in `CLAUDE.md` or `AGENTS.md`: "Ask me every question through aqua's
+`ask_user` tool, with everything I need to answer in its context."
 
 ### Agent settings
 
@@ -76,26 +79,47 @@ The CLI and the MCP server read `~/.config/aqua/config.json`; a non-empty enviro
 | Setting | Variable | Meaning |
 |---|---|---|
 | `url` | `AQUA_URL` | The server's address |
-| `user_name` | `AQUA_USER_NAME` | What agents call you ("Asked Ada: question ..."). Also adds an `ask_ada` MCP tool. |
+| `user_name` | `AQUA_USER_NAME` | What agents call you ("Ada answered question ..."). Also adds an `ask_ada` MCP tool. |
 | `token` | `AQUA_TOKEN` | The server's access token, if it has one |
-| | `AQUA_SESSION_NAME` | The asking session's name, shown with its questions |
+| `consumer_id` | `AQUA_CONSUMER_ID` | Persistent machine/installation id for background answer delivery |
+| `native_client` | `AQUA_NATIVE_CLIENT` | Delivery adapter: `claude-code`, `codex` (auto-routes CLI, desktop app, or gateway), `opencode`, or `antigravity` |
+| | `AQUA_SESSION_NAME` | Override the asking session's name shown in the inbox |
 
-### MCP
+### MCP & native background delivery
+
+**Claude Code** (`AQUA_NATIVE_CLIENT=claude-code` + `aqua-claude-hook` on `PreToolUse`/`SessionStart`):
 
 ```bash
-claude mcp add --scope user aqua -- aqua-mcp
+claude mcp add --scope user aqua -e AQUA_NATIVE_CLIENT=claude-code -- aqua-mcp
 ```
 
-For Codex, in `~/.codex/config.toml` (a blocking ask waits up to 9 minutes per call, so raise the tool timeout):
+**Codex** (`~/.codex/config.toml` — one entry auto-routes standalone Codex CLI `0.177.4+` via `codex queue --resume`,
+the OpenAI Desktop app via `codex-app-tools`, and gateway-hosted Codex via `aqua-gateway-relay` + `notify.sock`, while
+reading thread titles and working directories from `$CODEX_HOME/state_*.sqlite`):
 
 ```toml
 [mcp_servers.aqua]
 command = "aqua-mcp"
-tool_timeout_sec = 600
+env = { AQUA_NATIVE_CLIENT = "codex" }
+env_vars = [
+  "IO_GATEWAY_NOTIFY_SOCKET",
+  "IO_GATEWAY_CHANNEL",
+  "IO_GATEWAY_SESSION_TITLE",
+  "CODEX_HOME",
+  "CODEX_APP_TOOLS_PIPE_PATH",
+  "CODEX_MCP_NODE_PATH",
+  "CODEX_APP_TOOLS_CALLER_HOST_ID",
+  "CODEX_APP_RUNTIME_CLI_PATH",
+]
 ```
 
-A blocking `ask_user` waits up to 9 minutes; if there is no answer by then it returns "still waiting" with the id,
-and the agent calls `wait_for_answer` to keep waiting.
+**OpenCode** (`AQUA_NATIVE_CLIENT=opencode`): delivers directly via OpenCode's local SDK (`opencode_service_file` +
+`node_path`), or through a local chat gateway (`chat_gateway_socket` + `chat_gateway_client`, or `chat_gateway_url`
+with optional `chat_gateway_token_file`).
+
+**Google Antigravity** (`AQUA_NATIVE_CLIENT=antigravity`, Linux): uses `aqua-antigravity-relay` (desktop sidecar or
+CLI command) plus `aqua-antigravity-hook`, or `aqua-gateway-relay` over `IO_GATEWAY_NOTIFY_SOCKET` for gateway-hosted
+`agy acp` workers.
 
 ## Use it from a tablet or phone
 

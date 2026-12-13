@@ -54,7 +54,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .md th { background: var(--surface-2); }
 .md h1, .md h2, .md h3 { font-size: 15px; margin: 1em 0 .4em; }
 .md blockquote { margin: .5em 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--fg-2); }
-.md img { max-width: 100%; border-radius: 6px; }
+.md img { max-width: 100%; height: auto; border-radius: 6px; }
 
 /* question card */
 .qc { background: var(--c-surface); color: var(--c-fg); border-radius: 10px; box-shadow: 0 0 0 1px rgba(255,255,255,.06), 0 4px 24px rgba(11,11,11,.08); font-size: 14px; outline: none; }
@@ -77,6 +77,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .qc .kc { flex: none; width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--c-line); background: var(--c-fill); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--c-fg); }
 .qc .opt.other { flex-direction: column; align-items: stretch; gap: 12px; }
 .qc .otherbtn { display: flex; align-items: center; gap: 8px; justify-content: space-between; width: 100%; }
+/* multi-select tick boxes, copied from the Claude desktop app (3.6556.1): a 30px slot holding an empty square with a
+   faint border; ticked, it fills with the accent and shows a bold white check. 14px box, 4px corners; 18px, 5px on iPad */
+.qc .cbs { flex: none; width: 30px; height: 30px; margin: -4px 0 -4px -4px; display: flex; align-items: center; justify-content: center; }
+.qc .cb { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255,255,255,.2); background: transparent; display: flex; align-items: center; justify-content: center; color: #fff; }
+.qc .cb.on { background: #2a78d6; border-color: transparent; }
+.qc .cb svg { width: 14px; height: 14px; }
+.qc .otherbtn .otl { margin-right: auto; }
 .qc textarea { field-sizing: content; min-height: 32px; max-height: 120px; width: 100%; resize: none; border: 0; border-radius: 5px; background: var(--c-field); color: var(--c-field-fg); padding: 6px 8px; font: inherit; line-height: 20px; outline: none; }
 .qc textarea::placeholder { color: var(--c-ph); }
 .qc .noter { display: flex; align-items: center; gap: 6px; }
@@ -108,6 +115,49 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 /* touch-size variant */
 .qc.big { font-size: 16px; }
 .qc.big .opt { padding: 12px 12px; min-height: 52px; }
+.qc.big .cb { width: 18px; height: 18px; border-radius: 5px; }
+.qc.big .cb svg { width: 16px; height: 16px; }
 .qc.big .lab { line-height: 22px; }
 .qc.big .b { height: 44px; padding: 0 18px; }
 .qc.big .qq { font-size: 17px; line-height: 24px; }
+/* a verdict per item and ranking, from the picked mockup (docs/mockups/picked-qkinds, Option 1 of each) */
+.qc .vrow { border-radius: 5px; background: var(--c-fill); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.qc .vline { display: flex; align-items: center; gap: 8px; }
+.qc .vl, .qc .rl { flex: 1; min-width: 0; }
+/* a narrow card: the item text takes its own line and the verdict buttons go under it (the picked bulk mockup's rule) */
+.qc { container-type: inline-size; }
+@container (max-width: 440px) {
+  .qc .vline { flex-wrap: wrap; }
+  .qc .vline .vl { flex-basis: 100%; }
+  .qc .vline .seg { margin-left: auto; }
+}
+.qc .seg { display: inline-flex; border: 1px solid var(--c-line); border-radius: 7px; overflow: hidden; flex: none; }
+.qc .seg button { height: 28px; padding: 0 10px; font-size: 13px; color: var(--c-muted); }
+.qc .seg button + button { border-left: 1px solid var(--c-line); }
+.qc .seg button.on.y { background: var(--ok-strong); color: #fff; }
+.qc .seg button.on.n { background: #9f1239; color: #fff; }
+.qc .seg button.on.m { background: var(--c-sel); color: var(--c-strong); }
+.qc .vpen.has { color: var(--warn); }
+.qc .vn { min-height: 30px; }
+.qc .pos { flex: none; min-width: 22px; height: 22px; border-radius: 999px; background: var(--c-badge-bg); color: var(--c-badge-fg); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; }
+.qc .grip { flex: none; cursor: grab; touch-action: none; color: var(--c-muted); font-size: 18px; user-select: none; }
+/* a finger-sized handle: the grip fills a 44px strip down the row's whole height, over the row's padding */
+.qc .rk .grip { align-self: stretch; width: 44px; margin: -8px 0 -8px -8px; display: flex; align-items: center; justify-content: center; border-radius: 5px 0 0 5px; }
+.qc .rk .grip:hover { background: var(--c-hover); }
+/* holding a ranking row must not start the iPad's text selection or copy menu */
+.qc .rrow { cursor: default; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.qc .rrow.dragging { outline: 1.5px solid var(--info); background: var(--c-hover); }
+.qc .ic:disabled { opacity: .25; cursor: default; }
+.qc.big .vrow { min-height: 52px; padding: 10px 12px; }
+.qc.big .seg button { height: 40px; padding: 0 16px; }
+.qc.big .ic { width: 40px; height: 40px; }
+.qc.big .grip { font-size: 22px; }
+.qc.big .rk .grip { width: 52px; margin: -12px 0 -12px -12px; }
+/* "Set all to" and "Use recommendations" above a verdict or rank question's items (picked mockup, Option A) */
+.qc .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; border-radius: 5px; background: var(--c-fill); }
+.qc .bar .bl { color: var(--c-muted); font-size: 13px; }
+.qc .bar .sp { flex: 1; }
+.qc .seg.all button { color: var(--c-fg); }
+.qc .b.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.qc .seg button.rec:not(.on) { box-shadow: inset 0 0 0 1.5px var(--c-muted); color: var(--c-fg); }
+.qc .seg button.rec::after { content: "•"; margin-left: 4px; color: var(--info); }

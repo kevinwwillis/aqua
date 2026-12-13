@@ -1,0 +1,32 @@
+[
+ {
+  "id": "bell",
+  "group": "Common",
+  "name": "Bell",
+  "file": "bell.mp3"
+ },
+ {
+  "id": "two-tone",
+  "group": "Common",
+  "name": "Two-tone",
+  "file": "two-tone.mp3"
+ },
+ {
+  "id": "pop",
+  "group": "Common",
+  "name": "Pop",
+  "file": "pop.mp3"
+ },
+ {
+  "id": "arpeggio",
+  "group": "Common",
+  "name": "Arpeggio",
+  "file": "arpeggio.mp3"
+ },
+ {
+  "id": "glass-ping",
+  "group": "Common",
+  "name": "Glass ping",
+  "file": "glass-ping.mp3"
+ }
+]
